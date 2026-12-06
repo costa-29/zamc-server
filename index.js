@@ -7,7 +7,12 @@ import {
 import { pool } from './db.js';
 
 const app = express();
-app.use(cors());
+
+// ✅ SECURED CORS: Only allow your Netlify frontend to talk to this API
+app.use(cors({
+  origin: 'https://remarkable-palmier-a9171a.netlify.app',
+  credentials: true
+}));
 app.use(express.json());
 
 // --- HEALTH CHECK ---
@@ -49,6 +54,7 @@ app.delete('/api/orders/:id', async (req, res, next) => {
 app.post('/api/auth/login', async (req, res, next) => {
   try {
     const { phone, password } = req.body;
+    // ✅ FIXED: Checking the "customers" table for login
     const { rows } = await pool.query('SELECT * FROM customers WHERE phone = $1 AND password = $2', [phone, password]);
     if (rows.length === 0) throw httpError(401, 'Invalid phone or password');
     
@@ -64,6 +70,7 @@ app.post('/api/auth/login', async (req, res, next) => {
 // --- MANAGE USERS ---
 app.get('/api/users', async (_req, res, next) => {
   try {
+    // ✅ FIXED: Fetching users from "customers" table
     const { rows } = await pool.query('SELECT id, name, phone, role, is_active FROM customers ORDER BY role DESC');
     res.json(rows);
   } catch (e) { next(e); }
@@ -72,6 +79,7 @@ app.get('/api/users', async (_req, res, next) => {
 app.post('/api/users', async (req, res, next) => {
   try {
     const { name, phone, password, role } = req.body;
+    // ✅ FIXED: Inserting users into "customers" table
     const { rows } = await pool.query(
       `INSERT INTO customers (name, phone, password, role, is_active) 
        VALUES ($1, $2, $3, $4, TRUE) 
@@ -184,7 +192,6 @@ app.post('/api/sms/send', async (req, res, next) => {
     const password = process.env.NEXTSMS_PASSWORD;
     const from = process.env.NEXTSMS_FROM || 'SOMEDICS';
 
-    // Create Basic Auth token using the NextSMS standard
     const auth = Buffer.from(`${username}:${password}`).toString('base64');
 
     const response = await fetch('https://messaging-service.co.tz/api/sms/v1/text/single', {
