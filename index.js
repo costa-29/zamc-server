@@ -8,11 +8,8 @@ import { pool } from './db.js';
 
 const app = express();
 
-// ✅ SECURED CORS: Only allow your Netlify frontend to talk to this API
-app.use(cors({
-  origin: 'https://remarkable-palmier-a9171a.netlify.app',
-  credentials: true
-}));
+// ✅ ALLOW ALL CORS (Fixes the Preview URL blocking)
+app.use(cors());
 app.use(express.json());
 
 // --- HEALTH CHECK ---
@@ -54,7 +51,7 @@ app.delete('/api/orders/:id', async (req, res, next) => {
 app.post('/api/auth/login', async (req, res, next) => {
   try {
     const { phone, password } = req.body;
-    // ✅ FIXED: Checking the "customers" table for login
+    // Checking the "customers" table for login
     const { rows } = await pool.query('SELECT * FROM customers WHERE phone = $1 AND password = $2', [phone, password]);
     if (rows.length === 0) throw httpError(401, 'Invalid phone or password');
     
@@ -70,7 +67,7 @@ app.post('/api/auth/login', async (req, res, next) => {
 // --- MANAGE USERS ---
 app.get('/api/users', async (_req, res, next) => {
   try {
-    // ✅ FIXED: Fetching users from "customers" table
+    // Fetching users from "customers" table
     const { rows } = await pool.query('SELECT id, name, phone, role, is_active FROM customers ORDER BY role DESC');
     res.json(rows);
   } catch (e) { next(e); }
@@ -79,7 +76,7 @@ app.get('/api/users', async (_req, res, next) => {
 app.post('/api/users', async (req, res, next) => {
   try {
     const { name, phone, password, role } = req.body;
-    // ✅ FIXED: Inserting users into "customers" table
+    // Inserting users into "customers" table
     const { rows } = await pool.query(
       `INSERT INTO customers (name, phone, password, role, is_active) 
        VALUES ($1, $2, $3, $4, TRUE) 
