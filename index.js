@@ -1,6 +1,7 @@
 ﻿import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import bcrypt from 'bcrypt'; // 👈 Added bcrypt
 import {
   listOrders, getOrder, createOrder, updateOrder, deleteOrder, httpError,
 } from './orders.js';
@@ -8,7 +9,6 @@ import { pool } from './db.js';
 
 const app = express();
 
-// ✅ ALLOW ALL CORS (Fixes the Preview URL blocking)
 app.use(cors());
 app.use(express.json());
 
@@ -51,23 +51,26 @@ app.delete('/api/orders/:id', async (req, res, next) => {
 app.post('/api/auth/login', async (req, res, next) => {
   try {
     const { phone, password } = req.body;
-    // Checking the "customers" table for login
-    const { rows } = await pool.query('SELECT * FROM customers WHERE phone = $1 AND password = $2', [phone, password]);
+    // 👇 FIXED: Only look up by phone first
+    const { rows } = await pool.query('SELECT * FROM customers WHERE phone = $1', [phone]);
     if (rows.length === 0) throw httpError(401, 'Invalid phone or password');
     
-    // Check if account is deactivated
-    if (!rows[0].is_active) throw httpError(403, 'Account is deactivated. Contact Admin.');
+    const user = rows[0];
     
-    // Return user info without the password
-    const user = { id: rows[0].id, name: rows[0].name, phone: rows[0].phone, role: rows[0].role };
-    res.json({ user });
+    // 👇 FIXED: Use bcrypt to compare the plain password to the hash
+    const validPassword = await bcrypt.compare(password, user.password);
+    if (!validPassword) throw httpError(401, 'Invalid phone or password');
+    
+    if (!user.is_active) throw httpError(403, 'Account is deactivated. Contact Admin.');
+    
+    const userInfo = { id: user.id, name: user.name, phone: user.phone, role: user.role };
+    res.json({ user: userInfo });
   } catch (e) { next(e); }
 });
 
 // --- MANAGE USERS ---
 app.get('/api/users', async (_req, res, next) => {
   try {
-    // Fetching users from "customers" table
     const { rows } = await pool.query('SELECT id, name, phone, role, is_active FROM customers ORDER BY role DESC');
     res.json(rows);
   } catch (e) { next(e); }
@@ -76,13 +79,15 @@ app.get('/api/users', async (_req, res, next) => {
 app.post('/api/users', async (req, res, next) => {
   try {
     const { name, phone, password, role } = req.body;
-    // Inserting users into "customers" table
+    // Hash the password before saving new users
+    const hash = await bcrypt.hash(password, 10);
+    
     const { rows } = await pool.query(
       `INSERT INTO customers (name, phone, password, role, is_active) 
        VALUES ($1, $2, $3, $4, TRUE) 
        ON CONFLICT (phone) DO UPDATE SET password = EXCLUDED.password, name = EXCLUDED.name, role = EXCLUDED.role
        RETURNING id, name, phone, role, is_active`,
-      [name, phone, password, role || 'staff']
+      [name, phone, hash, role || 'staff']
     );
     res.status(201).json(rows[0]);
   } catch (e) { next(e); }
@@ -114,9 +119,10 @@ app.delete('/api/users/:id', async (req, res, next) => {
 app.patch('/api/users/:id/password', async (req, res, next) => {
   try {
     const { password } = req.body;
+    const hash = await bcrypt.hash(password, 10);
     const { rows } = await pool.query(
       'UPDATE customers SET password = $1 WHERE id = $2 RETURNING id, name, phone, role, is_active',
-      [password, req.params.id]
+      [hash, req.params.id]
     );
     if (rows.length === 0) throw httpError(404, 'User not found');
     res.json(rows[0]);
