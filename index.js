@@ -1,7 +1,7 @@
 ﻿import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import bcrypt from 'bcrypt'; // 👈 Added bcrypt
+import bcrypt from 'bcrypt'; 
 import {
   listOrders, getOrder, createOrder, updateOrder, deleteOrder, httpError,
 } from './orders.js';
@@ -51,13 +51,10 @@ app.delete('/api/orders/:id', async (req, res, next) => {
 app.post('/api/auth/login', async (req, res, next) => {
   try {
     const { phone, password } = req.body;
-    // 👇 FIXED: Only look up by phone first
     const { rows } = await pool.query('SELECT * FROM customers WHERE phone = $1', [phone]);
     if (rows.length === 0) throw httpError(401, 'Invalid phone or password');
     
     const user = rows[0];
-    
-    // 👇 FIXED: Use bcrypt to compare the plain password to the hash
     const validPassword = await bcrypt.compare(password, user.password);
     if (!validPassword) throw httpError(401, 'Invalid phone or password');
     
@@ -71,7 +68,10 @@ app.post('/api/auth/login', async (req, res, next) => {
 // --- MANAGE USERS ---
 app.get('/api/users', async (_req, res, next) => {
   try {
-    const { rows } = await pool.query('SELECT id, name, phone, role, is_active FROM customers ORDER BY role DESC');
+    // 👇 FIXED: Only fetch admins and staff, ignore customers
+    const { rows } = await pool.query(
+      "SELECT id, name, phone, role, is_active FROM customers WHERE role IN ('admin', 'staff') ORDER BY role DESC"
+    );
     res.json(rows);
   } catch (e) { next(e); }
 });
@@ -79,15 +79,17 @@ app.get('/api/users', async (_req, res, next) => {
 app.post('/api/users', async (req, res, next) => {
   try {
     const { name, phone, password, role } = req.body;
-    // Hash the password before saving new users
     const hash = await bcrypt.hash(password, 10);
     
+    // 👇 Safety fallback to 'staff' if role is missing
+    const finalRole = role === 'admin' ? 'admin' : 'staff';
+
     const { rows } = await pool.query(
       `INSERT INTO customers (name, phone, password, role, is_active) 
        VALUES ($1, $2, $3, $4, TRUE) 
        ON CONFLICT (phone) DO UPDATE SET password = EXCLUDED.password, name = EXCLUDED.name, role = EXCLUDED.role
        RETURNING id, name, phone, role, is_active`,
-      [name, phone, hash, role || 'staff']
+      [name, phone, hash, finalRole]
     );
     res.status(201).json(rows[0]);
   } catch (e) { next(e); }
