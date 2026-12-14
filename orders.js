@@ -10,6 +10,7 @@ await pool.query(`
 const SELECT_ORDERS = `
   SELECT
     o.id,
+    o.customer_id AS "customerId", -- 👈 Added this line
     c.name  AS "customerName",
     c.phone,
     o.total::float AS total,
@@ -45,14 +46,14 @@ export function httpError(status, message) {
 
 export async function listOrders() {
   const { rows } = await pool.query(
-    `${SELECT_ORDERS} GROUP BY o.id, c.name, c.phone, o.staff_name ORDER BY o.created_at DESC`
+    `${SELECT_ORDERS} GROUP BY o.id, o.customer_id, c.name, c.phone, o.staff_name ORDER BY o.created_at DESC`
   );
   return rows;
 }
 
 export async function getOrder(id) {
   const { rows } = await pool.query(
-    `${SELECT_ORDERS} WHERE o.id = $1 GROUP BY o.id, c.name, c.phone, o.staff_name`,
+    `${SELECT_ORDERS} WHERE o.id = $1 GROUP BY o.id, o.customer_id, c.name, c.phone, o.staff_name`,
     [id]
   );
   return rows[0] || null;
@@ -83,7 +84,7 @@ export async function createOrder({ customerName, phone, items, staffName, payme
   try {
     await client.query('BEGIN');
 
-    // 👇 FIXED: Automatically set role to 'customer' when creating a new order
+    // Automatically set role to 'customer' when creating a new order
     const { rows: [customer] } = await client.query(
       `INSERT INTO customers (name, phone, role) VALUES ($1, $2, 'customer')
        ON CONFLICT (phone) DO UPDATE SET name = EXCLUDED.name
