@@ -68,7 +68,6 @@ app.post('/api/auth/login', async (req, res, next) => {
 // --- MANAGE USERS ---
 app.get('/api/users', async (_req, res, next) => {
   try {
-    // 👇 FIXED: Only fetch admins and staff, ignore customers
     const { rows } = await pool.query(
       "SELECT id, name, phone, role, is_active FROM customers WHERE role IN ('admin', 'staff') ORDER BY role DESC"
     );
@@ -80,8 +79,6 @@ app.post('/api/users', async (req, res, next) => {
   try {
     const { name, phone, password, role } = req.body;
     const hash = await bcrypt.hash(password, 10);
-    
-    // 👇 Safety fallback to 'staff' if role is missing
     const finalRole = role === 'admin' ? 'admin' : 'staff';
 
     const { rows } = await pool.query(
@@ -128,6 +125,38 @@ app.patch('/api/users/:id/password', async (req, res, next) => {
     );
     if (rows.length === 0) throw httpError(404, 'User not found');
     res.json(rows[0]);
+  } catch (e) { next(e); }
+});
+
+// --- CUSTOMERS (Edit & Delete) ---
+app.patch('/api/customers/:id', async (req, res, next) => {
+  try {
+    const { name, phone } = req.body;
+    if (!name || !phone) throw httpError(400, 'Name and phone are required.');
+
+    const existing = await pool.query('SELECT id FROM customers WHERE phone = $1 AND id != $2', [phone, req.params.id]);
+    if (existing.rows.length > 0) throw httpError(400, 'Phone number already exists for another user.');
+
+    const { rows } = await pool.query(
+      'UPDATE customers SET name = $1, phone = $2 WHERE id = $3 RETURNING id, name, phone, role',
+      [name, phone, req.params.id]
+    );
+    
+    if (rows.length === 0) throw httpError(404, 'Customer not found');
+    res.json(rows[0]);
+  } catch (e) { next(e); }
+});
+
+app.delete('/api/customers/:id', async (req, res, next) => {
+  try {
+    const orders = await pool.query('SELECT id FROM orders WHERE customer_id = $1', [req.params.id]);
+    if (orders.rows.length > 0) {
+      throw httpError(400, 'Cannot delete a customer who has orders. Delete their orders first.');
+    }
+
+    const { rowCount } = await pool.query('DELETE FROM customers WHERE id = $1', [req.params.id]);
+    if (rowCount === 0) throw httpError(404, 'Customer not found');
+    res.status(204).end();
   } catch (e) { next(e); }
 });
 
