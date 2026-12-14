@@ -83,8 +83,9 @@ export async function createOrder({ customerName, phone, items, staffName, payme
   try {
     await client.query('BEGIN');
 
+    // 👇 FIXED: Automatically set role to 'customer' when creating a new order
     const { rows: [customer] } = await client.query(
-      `INSERT INTO customers (name, phone) VALUES ($1, $2)
+      `INSERT INTO customers (name, phone, role) VALUES ($1, $2, 'customer')
        ON CONFLICT (phone) DO UPDATE SET name = EXCLUDED.name
        RETURNING id`,
       [customerName.trim(), phone.trim()]
